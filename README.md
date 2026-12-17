@@ -639,7 +639,7 @@ RPM is calculated as `(reads mapped to element / total input reads) × 10⁶`.
 ### Unreleased
 
 **Fixed**
-- **Demultiplexing matches each barcode only at its position in the read.** The search was unanchored, so a barcode look-alike anywhere in the read, including inside the 3' adapter, assigned the read to a sample. Reads without a valid barcode went to whichever similar barcode came first in the file. Barcodes are now anchored after the UMI (at the read start with `--bc-first`), and those reads go to `unknown`. Set `-u` for libraries with a UMI. **Re-check results from earlier `-b` runs.** eCLIP and PAR-CLIP modes keep the unanchored search and log a warning.
+- **Demultiplexing matches each barcode only at its position in the read.** Prior implementation relied on cutadapt to find the first instance of a barcode, regardless of position. Barcodes are now anchored after the UMI (at the read start with `--bc-first`), and reads without a barcode there go to `unknown`. Set `-u` for libraries with a UMI.
 
 **Docs**
 - Documented `--no-chr-filter` for viral and scaffold-level references.
