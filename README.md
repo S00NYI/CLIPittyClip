@@ -222,6 +222,18 @@ Run `CLIPittyClip.sh --help` for full usage.
 | `-t` / `--threads` | `1` | Number of threads (we typically use 8 for most analyses) |
 | `--genome-fasta` | — | Reference FASTA — enables `samtools calmd` for accurate MD tags; strongly recommended for crosslink site analysis |
 | `--align-mismatches` | `2` | Absolute mismatch backstop (STAR; primary filter is fractional 10% of read length) |
+| `--no-chr-filter` | off | Keep reads on all contigs. By default only the canonical chromosomes are kept (see below) |
+
+#### Non-canonical contigs (viral genomes, scaffold assemblies)
+
+After alignment, CLIPittyClip keeps only reads on the canonical chromosomes (`chr1`–`chr22`, `chrX`, `chrY`, `chrM`, or their Ensembl names without `chr`). Reads on any other contig are removed before PCR deduplication, so they are missing from coverage, peaks, and crosslink sites. The run still finishes normally.
+
+Add `--no-chr-filter` if you need those contigs:
+
+- **Viral or other added sequences**, for example a combined human + virus index. Without the flag, every viral read is dropped.
+- **Scaffold-level assemblies** (e.g. hamster MesAur1.0), where no contig matches the canonical names.
+
+With the flag, unplaced scaffolds in the host assembly are kept too. STAR itself is unaffected, so the raw BAM holds these reads either way; check `02_COLLAPSED_BED/` or the peak files to confirm they were retained.
 
 ### Preprocessing
 
@@ -229,7 +241,7 @@ Run `CLIPittyClip.sh --help` for full usage.
 |-------|------|---------|-------------|
 | `-u` | `--umi-length` | auto | UMI length in bases |
 | `-a` | `--adapter` | L32 | 3' adapter sequence, or a name: `L32`, `L3`, `L3MOD`, `L7` (`L19`), `SRA3` |
-| `-b` | `--barcodes` | — | Barcode file (enables demultiplexing) |
+| `-b` | `--barcodes` | — | Barcode file (enables demultiplexing). Barcodes are matched only at their position in the read, so set `-u` (and `--bc-first` if the barcode precedes the UMI) |
 | — | `--demux-mismatches` | `1` | Max barcode mismatches |
 | — | `--eclip` | — | eCLIP mode: `pe` (paired-end) or `se` (single-end) |
 | — | `--parclip` | — | PAR-CLIP mode: specialized preprocessing for 4SU CLIP (requires `-u`) |
@@ -623,6 +635,14 @@ RPM is calculated as `(reads mapped to element / total input reads) × 10⁶`.
 ---
 
 ## Changelog
+
+### Unreleased
+
+**Fixed**
+- **Demultiplexing matches each barcode only at its position in the read.** The search was unanchored, so a barcode look-alike anywhere in the read, including inside the 3' adapter, assigned the read to a sample. Reads without a valid barcode went to whichever similar barcode came first in the file. Barcodes are now anchored after the UMI (at the read start with `--bc-first`), and those reads go to `unknown`. Set `-u` for libraries with a UMI. **Re-check results from earlier `-b` runs.** eCLIP and PAR-CLIP modes keep the unanchored search and log a warning.
+
+**Docs**
+- Documented `--no-chr-filter` for viral and scaffold-level references.
 
 ### v3.5.3
 
