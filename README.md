@@ -3,7 +3,7 @@
 </p>
 
 # CLIPittyClip: Modern CLIP-seq Analysis Pipeline
-**Version 3.5.3**
+**Version 3.5.4**
 
 A comprehensive, single-command CLIP-seq analysis pipeline from raw FASTQ to peaks and crosslink sites. Supports iCLIP, irCLIP, eCLIP, PAR-CLIP, and related variant protocols.
 
@@ -636,10 +636,10 @@ RPM is calculated as `(reads mapped to element / total input reads) × 10⁶`.
 
 ## Changelog
 
-### Unreleased
+### v3.5.4
 
 **Fixed**
-- **Demultiplexing matches each barcode only at its position in the read.** Prior implementation relied on cutadapt to find the first instance of a barcode, regardless of position. Barcodes are now anchored after the UMI (at the read start with `--bc-first`), and reads without a barcode there go to `unknown`. Set `-u` for libraries with a UMI.
+- **Demultiplexing matches each barcode only at its position in the read.** Prior implementation relied on cutadapt to find the best barcode match anywhere in the read. Barcodes are now anchored after the UMI (at the read start with `--bc-first`), and reads without a barcode there go to `unknown`. Set `-u` for libraries with a UMI.
 
 **Docs**
 - Documented `--no-chr-filter` for viral and scaffold-level references.
