@@ -99,6 +99,30 @@ parse_groups_file() {
 
 # ═══════════════════════════════════════════════════════════════════════════
 
+# Write the barcode FASTA that cutadapt demultiplexes against.
+# Standard layouts have the inline barcode at a fixed position, so each barcode is
+# anchored there: ^ = read start, one N per UMI base ([UMI][BC]), no Ns with
+# --bc-first ([BC][UMI]). An unanchored search matches barcode look-alikes
+# anywhere in the read, including inside the 3' adapter.
+# eCLIP and PAR-CLIP have no fixed 5' barcode position and keep the unanchored search.
+write_demux_barcodes() {
+    local barcode_file="$1"
+    local out_fasta="$2"
+    local umi_len="${3:-0}"
+    local anchor="^" pad=""
+
+    if [[ "${PARCLIP_MODE:-false}" == "true" || -n "${ECLIP_MODE:-}" ]]; then
+        anchor=""
+        log_warning "eCLIP/PAR-CLIP demultiplexing searches the whole read for barcodes; check the per-sample counts."
+    else
+        [[ "${BC_FIRST:-false}" == "true" ]] && umi_len=0
+        pad=$(awk -v n="$umi_len" 'BEGIN{for (i=0; i<n; i++) printf "N"}')
+        log_info "Barcodes are matched only at read position $((umi_len + 1))"
+    fi
+
+    awk -F'\t' -v prefix="${anchor}${pad}" '!/^#/ && NF {print ">"$1"\n"prefix $2}' "$barcode_file" > "$out_fasta"
+}
+
 # 0. Demultiplexing
 function run_demultiplexing {
     local input_fastq="$1"
@@ -129,34 +153,16 @@ function run_demultiplexing {
     fi
     log_info "Barcode safety check PASSED."
 
-    # 2. Calculate average barcode length to set cutadapt error rate
-
-    # 2. Calculate average barcode length to set cutadapt error rate
-    # cutadapt -e is a rate (0.1 = 10%). 
-    # rate = mismatches / length
-    # We grep the first barcode to estimate length (assuming uniform)
-    local first_seq=$(awk -F'\t' '!/^#/{print $2; exit}' "$barcode_file")
-    local bc_len=${#first_seq}
-    
-    # Calculate rate using awk for floating point
-    local error_rate=$(awk "BEGIN {print $mismatches / $bc_len}")
-    
-    # Cap strictness if 0 errors
-    if [[ "$mismatches" -eq 0 ]]; then
-        error_rate=0
-    fi
-    
-    log_info "Calculated cutadapt error rate: $error_rate ($mismatches errors in ${bc_len}bp)"
-
     # Create demux output directory
     mkdir -p "$demux_out"
     
     # Convert barcodes for cutadapt
     local fasta_barcodes="${demux_out}/barcodes.fasta"
-    awk -F'\t' '!/^#/{print ">"$1"\n"$2}' "$barcode_file" > "$fasta_barcodes"
+    write_demux_barcodes "$barcode_file" "$fasta_barcodes" "${UMI_LEN:-0}"
 
+    # cutadapt reads -e >= 1 as a mismatch count, and 0 as exact match
     local cmd="cutadapt \
-        -e $error_rate --no-indels \
+        -e $mismatches --no-indels \
         -m 1 \
         --action=none \
         -g file:$fasta_barcodes \
@@ -188,13 +194,13 @@ function run_demultiplexing {
 # run_geo_demux — GEO mode: raw barcode-based splitting, no read modification
 # Splits pooled FASTQ by barcode (cutadapt --action=none) and writes gzipped
 # per-sample files. No dedup, no fastp. Reads written exactly as received.
-# Barcode is found by cutadapt's unanchored 5' search, which tolerates a UMI
-# prefix of UMI_LEN bases before the barcode (same behavior as standard demux).
+# Barcodes are matched at their fixed position (see write_demux_barcodes),
+# the same as standard demux.
 #
 # Args: $1 = input_fastq  (.fastq.gz or .fastq)
 #       $2 = barcode_file (name<TAB>sequence format)
 #       $3 = out_dir      (output directory for split files)
-#       $4 = umi_offset   (UMI length; informational only for logging; default: 0)
+#       $4 = umi_offset   (UMI length before the barcode; default: 0)
 #       $5 = allowed_mm   (mismatches; default: 1)
 run_geo_demux() {
     local input_fastq="$1"
@@ -217,25 +223,16 @@ run_geo_demux() {
         log_info "Barcode safety check PASSED."
     fi
 
-    # Calculate cutadapt error rate
-    local first_seq
-    first_seq=$(awk -F'\t' '!/^#/{print $2; exit}' "$barcode_file")
-    local bc_len=${#first_seq}
-    local error_rate
-    error_rate=$(awk "BEGIN {print $allowed_mm / $bc_len}")
-    [[ "$allowed_mm" -eq 0 ]] && error_rate=0
-    log_info "Cutadapt error rate: $error_rate ($allowed_mm errors in ${bc_len}bp)"
-
     mkdir -p "$out_dir"
 
     # Convert barcodes to FASTA for cutadapt
     local fasta_barcodes="${out_dir}/.barcodes_geo.fasta"
-    awk -F'\t' '!/^#/{print ">"$1"\n"$2}' "$barcode_file" > "$fasta_barcodes"
+    write_demux_barcodes "$barcode_file" "$fasta_barcodes" "$umi_offset"
 
     # Run cutadapt: --action=none preserves reads exactly as received
     # Output is gzipped (.fastq.gz) since these are final GEO deposit files
     local cmd="cutadapt \
-        -e $error_rate --no-indels \
+        -e $allowed_mm --no-indels \
         -m 1 \
         --action=none \
         -g file:$fasta_barcodes \
